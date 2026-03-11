@@ -1,0 +1,26 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/world_prop.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/sprites/Background/bin.png" id="2"]
+
+[sub_resource type="CircleShape2D" id="1"]
+radius = 24.0
+
+[sub_resource type="CircleShape2D" id="2"]
+radius = 80.0
+
+[node name="Barrel" type="StaticBody2D"]
+script = ExtResource("1")
+prop_name = "Barrel"
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("1")
+
+[node name="Body" type="Sprite2D" parent="."]
+texture = ExtResource("2")
+scale = Vector2(2.2, 2.2)
+
+[node name="InteractionArea" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="InteractionArea"]
+shape = SubResource("2")

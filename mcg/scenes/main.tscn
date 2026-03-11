@@ -1,0 +1,120 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1"]
+[ext_resource type="Texture2D" path="res://assets/floor_tile.svg" id="2"]
+[ext_resource type="Texture2D" path="res://assets/debug_grid.svg" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/props/crate.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/props/barrel.tscn" id="5"]
+[ext_resource type="PackedScene" path="res://scenes/items/pistol_pickup.tscn" id="6"]
+[ext_resource type="PackedScene" path="res://scenes/ui/player_hud.tscn" id="7"]
+
+[sub_resource type="RectangleShape2D" id="1"]
+size = Vector2(10240, 32)
+
+[sub_resource type="RectangleShape2D" id="2"]
+size = Vector2(32, 7680)
+
+[node name="Main" type="Node2D"]
+
+[node name="Ground" type="Sprite2D" parent="."]
+texture = ExtResource("2")
+centered = false
+position = Vector2(0, 0)
+region_enabled = true
+region_rect = Rect2(0, 0, 10240, 7680)
+texture_repeat = 2
+z_index = -1
+
+[node name="DebugGrid" type="Sprite2D" parent="."]
+texture = ExtResource("3")
+centered = false
+position = Vector2(0, 0)
+region_enabled = true
+region_rect = Rect2(0, 0, 10240, 7680)
+texture_repeat = 2
+
+[node name="Walls" type="StaticBody2D" parent="."]
+
+[node name="Top" type="CollisionShape2D" parent="Walls"]
+position = Vector2(5120, -16)
+shape = SubResource("1")
+
+[node name="Bottom" type="CollisionShape2D" parent="Walls"]
+position = Vector2(5120, 7696)
+shape = SubResource("1")
+
+[node name="Left" type="CollisionShape2D" parent="Walls"]
+position = Vector2(-16, 3840)
+shape = SubResource("2")
+
+[node name="Right" type="CollisionShape2D" parent="Walls"]
+position = Vector2(10256, 3840)
+shape = SubResource("2")
+
+[node name="Player" parent="." instance=ExtResource("1")]
+position = Vector2(5120, 3840)
+
+[node name="PlayerHUD" parent="." instance=ExtResource("7")]
+
+[node name="Items" type="Node2D" parent="."]
+z_index = 3
+
+[node name="PistolPickup" parent="Items" instance=ExtResource("6")]
+position = Vector2(5240, 3860)
+
+[node name="Props" type="Node2D" parent="."]
+z_index = 2
+
+[node name="Crate_01" parent="Props" instance=ExtResource("4")]
+position = Vector2(1500, 1200)
+
+[node name="Barrel_01" parent="Props" instance=ExtResource("5")]
+position = Vector2(1800, 1300)
+
+[node name="Crate_02" parent="Props" instance=ExtResource("4")]
+position = Vector2(3200, 2600)
+rotation = 0.349066
+
+[node name="Barrel_02" parent="Props" instance=ExtResource("5")]
+position = Vector2(3500, 2480)
+
+[node name="Barrel_03" parent="Props" instance=ExtResource("5")]
+position = Vector2(5400, 1800)
+
+[node name="Crate_03" parent="Props" instance=ExtResource("4")]
+position = Vector2(5650, 1900)
+
+[node name="Crate_04" parent="Props" instance=ExtResource("4")]
+position = Vector2(7800, 5200)
+
+[node name="Barrel_04" parent="Props" instance=ExtResource("5")]
+position = Vector2(8050, 5100)
+
+[node name="Barrel_05" parent="Props" instance=ExtResource("5")]
+position = Vector2(2700, 6100)
+
+[node name="Crate_05" parent="Props" instance=ExtResource("4")]
+position = Vector2(2920, 6260)
+rotation = -0.261799
+
+[node name="Crate_06" parent="Props" instance=ExtResource("4")]
+position = Vector2(9200, 3000)
+
+[node name="Barrel_06" parent="Props" instance=ExtResource("5")]
+position = Vector2(9400, 2860)
+
+[node name="Crate_07" parent="Props" instance=ExtResource("4")]
+position = Vector2(4920, 3760)
+
+[node name="Crate_08" parent="Props" instance=ExtResource("4")]
+position = Vector2(5330, 3720)
+rotation = 0.174533
+
+[node name="Barrel_07" parent="Props" instance=ExtResource("5")]
+position = Vector2(5050, 4020)
+
+[node name="Barrel_08" parent="Props" instance=ExtResource("5")]
+position = Vector2(5280, 4080)
+
+[node name="Crate_09" parent="Props" instance=ExtResource("4")]
+position = Vector2(5480, 3920)

@@ -1,0 +1,27 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://scripts/breakable_crate.gd" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/props/crate_fragment.tscn" id="2"]
+[ext_resource type="Texture2D" path="res://assets/sprites/Background/box1.png" id="3"]
+
+[sub_resource type="RectangleShape2D" id="1"]
+size = Vector2(64, 64)
+
+[sub_resource type="CircleShape2D" id="2"]
+radius = 72.0
+
+[node name="Crate" type="StaticBody2D"]
+script = ExtResource("1")
+prop_name = "Crate"
+fragment_scene = ExtResource("2")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("1")
+
+[node name="Body" type="Sprite2D" parent="."]
+texture = ExtResource("3")
+
+[node name="InteractionArea" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="InteractionArea"]
+shape = SubResource("2")

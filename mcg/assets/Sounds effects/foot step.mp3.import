@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dgv1dro6ste8e"
+path="res://.godot/imported/foot step.mp3-a3c3a513ffc2d2ccded5b6c030cffb46.mp3str"
+
+[deps]
+
+source_file="res://assets/Sounds effects/foot step.mp3"
+dest_files=["res://.godot/imported/foot step.mp3-a3c3a513ffc2d2ccded5b6c030cffb46.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

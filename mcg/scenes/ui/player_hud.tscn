@@ -1,0 +1,31 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/player_hud.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/sprites/pistola.png" id="2"]
+
+[node name="PlayerHUD" type="CanvasLayer"]
+script = ExtResource("1")
+
+[node name="MarginContainer" type="MarginContainer" parent="."]
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 316.0
+offset_bottom = 116.0
+
+[node name="Panel" type="PanelContainer" parent="MarginContainer"]
+layout_mode = 2
+
+[node name="HBox" type="HBoxContainer" parent="MarginContainer/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="WeaponIcon" type="TextureRect" parent="MarginContainer/Panel/HBox"]
+layout_mode = 2
+custom_minimum_size = Vector2(54, 54)
+texture = ExtResource("2")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="AmmoLabel" type="Label" parent="MarginContainer/Panel/HBox"]
+layout_mode = 2
+text = "0 / 0"

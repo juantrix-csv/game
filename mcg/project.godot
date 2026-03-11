@@ -1,0 +1,47 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="MCG"
+config/features=PackedStringArray("4.6", "Forward Plus")
+config/icon="res://icon.svg"
+run/main_scene="res://scenes/main.tscn"
+
+[input]
+
+move_up={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":87,"physical_keycode":87,"unicode":119,"pressed":false,"echo":false)]
+}
+move_down={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":83,"physical_keycode":83,"unicode":115,"pressed":false,"echo":false)]
+}
+move_left={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":65,"physical_keycode":65,"unicode":97,"pressed":false,"echo":false)]
+}
+move_right={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":68,"physical_keycode":68,"unicode":100,"pressed":false,"echo":false)]
+}
+interact={
+"deadzone": 0.5,
+"events": [Object(InputEventKey,"keycode":69,"physical_keycode":69,"unicode":101,"pressed":false,"echo":false)]
+}
+
+[physics]
+
+3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+rendering_device/driver.windows="d3d12"
