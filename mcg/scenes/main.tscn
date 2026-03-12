@@ -1,12 +1,13 @@
-[gd_scene load_steps=10 format=3]
+[gd_scene format=3 uid="uid://dgs7a2xg2fcsy"]
 
 [ext_resource type="PackedScene" path="res://scenes/player.tscn" id="1"]
-[ext_resource type="Texture2D" path="res://assets/floor_tile.svg" id="2"]
-[ext_resource type="Texture2D" path="res://assets/debug_grid.svg" id="3"]
+[ext_resource type="Texture2D" uid="uid://bm0msk4a1fpiu" path="res://assets/floor_tile.svg" id="2"]
+[ext_resource type="Texture2D" uid="uid://cawakxatv0oro" path="res://assets/debug_grid.svg" id="3"]
 [ext_resource type="PackedScene" path="res://scenes/props/crate.tscn" id="4"]
 [ext_resource type="PackedScene" path="res://scenes/props/barrel.tscn" id="5"]
 [ext_resource type="PackedScene" path="res://scenes/items/pistol_pickup.tscn" id="6"]
 [ext_resource type="PackedScene" path="res://scenes/ui/player_hud.tscn" id="7"]
+[ext_resource type="PackedScene" path="res://scenes/npc.tscn" id="8"]
 
 [sub_resource type="RectangleShape2D" id="1"]
 size = Vector2(10240, 32)
@@ -14,107 +15,133 @@ size = Vector2(10240, 32)
 [sub_resource type="RectangleShape2D" id="2"]
 size = Vector2(32, 7680)
 
-[node name="Main" type="Node2D"]
+[node name="Main" type="Node2D" unique_id=365498482]
 
-[node name="Ground" type="Sprite2D" parent="."]
+[node name="Ground" type="Sprite2D" parent="." unique_id=1512113265]
+z_index = -1
+texture_repeat = 2
 texture = ExtResource("2")
 centered = false
-position = Vector2(0, 0)
 region_enabled = true
 region_rect = Rect2(0, 0, 10240, 7680)
-texture_repeat = 2
-z_index = -1
 
-[node name="DebugGrid" type="Sprite2D" parent="."]
+[node name="DebugGrid" type="Sprite2D" parent="." unique_id=826582557]
+texture_repeat = 2
 texture = ExtResource("3")
 centered = false
-position = Vector2(0, 0)
 region_enabled = true
 region_rect = Rect2(0, 0, 10240, 7680)
-texture_repeat = 2
 
-[node name="Walls" type="StaticBody2D" parent="."]
+[node name="Walls" type="StaticBody2D" parent="." unique_id=1167617583]
 
-[node name="Top" type="CollisionShape2D" parent="Walls"]
+[node name="Top" type="CollisionShape2D" parent="Walls" unique_id=1957142514]
 position = Vector2(5120, -16)
 shape = SubResource("1")
 
-[node name="Bottom" type="CollisionShape2D" parent="Walls"]
+[node name="Bottom" type="CollisionShape2D" parent="Walls" unique_id=951645242]
 position = Vector2(5120, 7696)
 shape = SubResource("1")
 
-[node name="Left" type="CollisionShape2D" parent="Walls"]
+[node name="Left" type="CollisionShape2D" parent="Walls" unique_id=1411953617]
 position = Vector2(-16, 3840)
 shape = SubResource("2")
 
-[node name="Right" type="CollisionShape2D" parent="Walls"]
+[node name="Right" type="CollisionShape2D" parent="Walls" unique_id=1046141005]
 position = Vector2(10256, 3840)
 shape = SubResource("2")
 
-[node name="Player" parent="." instance=ExtResource("1")]
+[node name="Player" parent="." unique_id=1402092761 instance=ExtResource("1")]
 position = Vector2(5120, 3840)
 
-[node name="PlayerHUD" parent="." instance=ExtResource("7")]
+[node name="PlayerHUD" parent="." unique_id=380783208 instance=ExtResource("7")]
 
-[node name="Items" type="Node2D" parent="."]
+[node name="Items" type="Node2D" parent="." unique_id=995199324]
 z_index = 3
 
-[node name="PistolPickup" parent="Items" instance=ExtResource("6")]
+[node name="PistolPickup" parent="Items" unique_id=1132109371 instance=ExtResource("6")]
 position = Vector2(5240, 3860)
 
-[node name="Props" type="Node2D" parent="."]
+[node name="Props" type="Node2D" parent="." unique_id=819316985]
 z_index = 2
 
-[node name="Crate_01" parent="Props" instance=ExtResource("4")]
+[node name="Crate_01" parent="Props" unique_id=140442516 instance=ExtResource("4")]
 position = Vector2(1500, 1200)
 
-[node name="Barrel_01" parent="Props" instance=ExtResource("5")]
+[node name="Barrel_01" parent="Props" unique_id=737838488 instance=ExtResource("5")]
 position = Vector2(1800, 1300)
 
-[node name="Crate_02" parent="Props" instance=ExtResource("4")]
+[node name="Crate_02" parent="Props" unique_id=1358153406 instance=ExtResource("4")]
 position = Vector2(3200, 2600)
 rotation = 0.349066
 
-[node name="Barrel_02" parent="Props" instance=ExtResource("5")]
+[node name="Barrel_02" parent="Props" unique_id=919792664 instance=ExtResource("5")]
 position = Vector2(3500, 2480)
 
-[node name="Barrel_03" parent="Props" instance=ExtResource("5")]
+[node name="Barrel_03" parent="Props" unique_id=1202802817 instance=ExtResource("5")]
 position = Vector2(5400, 1800)
 
-[node name="Crate_03" parent="Props" instance=ExtResource("4")]
+[node name="Crate_03" parent="Props" unique_id=659678042 instance=ExtResource("4")]
 position = Vector2(5650, 1900)
 
-[node name="Crate_04" parent="Props" instance=ExtResource("4")]
+[node name="Crate_04" parent="Props" unique_id=230590597 instance=ExtResource("4")]
 position = Vector2(7800, 5200)
 
-[node name="Barrel_04" parent="Props" instance=ExtResource("5")]
+[node name="Barrel_04" parent="Props" unique_id=1684075925 instance=ExtResource("5")]
 position = Vector2(8050, 5100)
 
-[node name="Barrel_05" parent="Props" instance=ExtResource("5")]
+[node name="Barrel_05" parent="Props" unique_id=1826369796 instance=ExtResource("5")]
 position = Vector2(2700, 6100)
 
-[node name="Crate_05" parent="Props" instance=ExtResource("4")]
+[node name="Crate_05" parent="Props" unique_id=1635220355 instance=ExtResource("4")]
 position = Vector2(2920, 6260)
 rotation = -0.261799
 
-[node name="Crate_06" parent="Props" instance=ExtResource("4")]
+[node name="Crate_06" parent="Props" unique_id=110637695 instance=ExtResource("4")]
 position = Vector2(9200, 3000)
 
-[node name="Barrel_06" parent="Props" instance=ExtResource("5")]
+[node name="Barrel_06" parent="Props" unique_id=1815739875 instance=ExtResource("5")]
 position = Vector2(9400, 2860)
 
-[node name="Crate_07" parent="Props" instance=ExtResource("4")]
+[node name="Crate_07" parent="Props" unique_id=192460337 instance=ExtResource("4")]
 position = Vector2(4920, 3760)
+rotation = 1.0471976
 
-[node name="Crate_08" parent="Props" instance=ExtResource("4")]
+[node name="Crate_10" parent="Props" unique_id=1557890338 instance=ExtResource("4")]
+position = Vector2(4809, 4002.0005)
+rotation = 1.0471976
+
+[node name="Crate_11" parent="Props" unique_id=900353195 instance=ExtResource("4")]
+position = Vector2(5163, 3907)
+rotation = 1.0471976
+
+[node name="Crate_08" parent="Props" unique_id=718621528 instance=ExtResource("4")]
 position = Vector2(5330, 3720)
 rotation = 0.174533
 
-[node name="Barrel_07" parent="Props" instance=ExtResource("5")]
+[node name="Barrel_07" parent="Props" unique_id=277404469 instance=ExtResource("5")]
 position = Vector2(5050, 4020)
 
-[node name="Barrel_08" parent="Props" instance=ExtResource("5")]
+[node name="Barrel_08" parent="Props" unique_id=1556211672 instance=ExtResource("5")]
 position = Vector2(5280, 4080)
 
-[node name="Crate_09" parent="Props" instance=ExtResource("4")]
+[node name="Crate_09" parent="Props" unique_id=146032435 instance=ExtResource("4")]
 position = Vector2(5480, 3920)
+
+[node name="NPCs" type="Node2D" parent="." unique_id=153632689]
+z_index = 3
+
+[node name="GuideNPC" parent="NPCs" unique_id=2145212902 instance=ExtResource("8")]
+position = Vector2(5262, 3641)
+aim_skill = 0.8
+debug_mode = true
+
+[node name="AllyNPC_02" parent="NPCs" unique_id=162907143 instance=ExtResource("8")]
+position = Vector2(5368, 3964)
+aim_skill = 0.58
+
+[node name="RaiderNPC_01" parent="NPCs" unique_id=1904483403 instance=ExtResource("8")]
+position = Vector2(4860, 3888)
+interaction_prompt_text = "E para interrogar"
+dialogue_lines = PackedStringArray("Este sector es nuestro.", "No confio en tu bando.", "Mantene distancia.")
+faction_id = &"raider"
+aim_skill = 0.34
