@@ -23,6 +23,26 @@ enum NpcCoverState {
 	HIGH
 }
 
+enum NpcTacticalState {
+	PATROL,
+	IDLE,
+	INVESTIGATE,
+	HOLD_ALERT,
+	ADVANCE,
+	SEEK_COVER,
+	REPOSITION_FOR_LOS,
+	HOLD_AND_FIRE,
+	RETREAT_SHORT
+}
+
+const TARGET_MEMORY_SECONDS: float = 2.25
+const INCOMING_FIRE_PRESSURE_SECONDS: float = 1.4
+const STABLE_ENGAGEMENT_MAX_RATIO: float = 0.92
+const RETREAT_DISTANCE_RATIO: float = 0.45
+const HOLD_AND_FIRE_AIM_RELAX_MULTIPLIER: float = 1.35
+const HOLD_AND_FIRE_ATTACK_INTERVAL_MULTIPLIER: float = 0.82
+const OPEN_TACTICAL_COMMIT: float = -1.0
+
 @export var pixels_per_meter: float = 64.0
 @export var move_speed_mps: float = 0.9
 @export var acceleration_mps2: float = 5.0
@@ -86,6 +106,9 @@ enum NpcCoverState {
 @export var conflict_move_speed_multiplier: float = 1.26
 @export var conflict_can_attack: bool = true
 @export var conflict_attack_interval_seconds: float = 0.9
+@export_range(0.0, 1.0, 0.01) var conflict_attack_interval_jitter_ratio: float = 0.18
+@export var conflict_attack_start_delay_min_seconds: float = 0.05
+@export var conflict_attack_start_delay_max_seconds: float = 0.22
 @export var require_line_of_sight_to_attack: bool = true
 @export var attack_aim_tolerance_degrees: float = 14.0
 @export var bullet_scene: PackedScene = preload("res://scenes/weapons/bullet.tscn")
@@ -183,12 +206,21 @@ var current_health: int = 1
 var bleed_drop_timer: float = 0.0
 var critical_bleedout_timer: float = 0.0
 var condition: int = NpcCondition.HEALTHY
+var condition_speed_multiplier: float = 1.0
+var condition_turn_multiplier: float = 1.0
 var behavior_state: int = NpcBehaviorState.CALM
+var tactical_state: int = NpcTacticalState.PATROL
+var tactical_commit_timer: float = 0.0
 var assist_target: FriendlyNpc
 var ally_scan_timer: float = 0.0
 var has_requested_ally_help: bool = false
 var hostile_notice_timer: float = 0.0
 var hostile_target: FriendlyNpc
+var visible_hostile_target: FriendlyNpc
+var threat_is_visible: bool = false
+var threat_confidence: float = 0.0
+var target_memory_timer: float = 0.0
+var pressure_timer: float = 0.0
 var last_known_threat_position: Vector2
 var alert_timer: float = 0.0
 var conflict_lost_timer: float = 0.0
@@ -233,11 +265,13 @@ func _ready() -> void:
 	interaction_area.body_exited.connect(_on_interaction_body_exited)
 
 func _physics_process(delta: float) -> void:
-	_update_cover_blacklist(delta)
-	_update_behavior_state(delta)
+	_update_timers_and_status(delta)
+	_update_perception_memory(delta)
+	_update_behavior_state()
 	_update_ally_support(delta)
 	_update_hostile_awareness(delta)
-	_update_patrol(delta)
+	_update_tactical_state_if_needed()
+	_execute_tactical_state(delta)
 	_update_weapon_mount()
 	_update_interaction()
 	_update_dialogue(delta)
@@ -303,12 +337,15 @@ func _draw_debug_text(debug_target: FriendlyNpc) -> void:
 		hostile_distance = global_position.distance_to(debug_target.global_position)
 		hostile_los = "SI" if _has_line_of_sight_to_target(debug_target) else "NO"
 
-	var fire_mode: String = "FIRE CUBIERTO" if covered_fire_active else "FIRE MOVIL"
+	var threat_mode: String = "VISIBLE" if threat_is_visible else "MEMORIA"
+	if threat_confidence <= 0.0:
+		threat_mode = "SIN AMENAZA"
 	var debug_lines: Array[String] = [
-		"%s | %s | %s" % [_debug_behavior_state_name(behavior_state), _debug_cover_state_name(cover_state), fire_mode],
+		"%s | %s | %s" % [_debug_behavior_state_name(behavior_state), _debug_tactical_state_name(tactical_state), _debug_cover_state_name(cover_state)],
 		"Cond: %s  HP: %d/%d" % [_debug_condition_name(condition), current_health, maxi(max_health, 1)],
-		"Obj: %s  LoS: %s  Dist: %.0f" % [target_name, hostile_los, hostile_distance],
-		"Vel: %.1f  FOV: +/-%.0f deg" % [velocity.length(), attack_aim_tolerance_degrees]
+		"Obj: %s  LoS: %s  Dist: %.0f  %s" % [target_name, hostile_los, hostile_distance, threat_mode],
+		"Mem: %.2f  Pres: %.2f  Commit: %.2f" % [target_memory_timer, pressure_timer, maxf(tactical_commit_timer, 0.0)],
+		"Vel: %.1f  Aim: +/-%.0f deg  Conf: %.2f" % [velocity.length(), attack_aim_tolerance_degrees, threat_confidence]
 	]
 
 	var line_height: float = float(safe_font_size + 4)
@@ -337,6 +374,28 @@ func _debug_behavior_state_name(state: int) -> String:
 		NpcBehaviorState.CONFLICT:
 			return "CONFLICTO"
 	return "?"
+
+func _debug_tactical_state_name(state: int) -> String:
+	match state:
+		NpcTacticalState.PATROL:
+			return "PATRULLA"
+		NpcTacticalState.IDLE:
+			return "QUIETO"
+		NpcTacticalState.INVESTIGATE:
+			return "INVESTIGA"
+		NpcTacticalState.HOLD_ALERT:
+			return "VIGILA"
+		NpcTacticalState.ADVANCE:
+			return "AVANZA"
+		NpcTacticalState.SEEK_COVER:
+			return "BUSCA COVER"
+		NpcTacticalState.REPOSITION_FOR_LOS:
+			return "REPOSICIONA"
+		NpcTacticalState.HOLD_AND_FIRE:
+			return "FIJA Y DISPARA"
+		NpcTacticalState.RETREAT_SHORT:
+			return "RETROCEDE"
+	return "TACTICA ?"
 
 func _debug_condition_name(state: int) -> String:
 	match state:
@@ -572,31 +631,35 @@ func _set_behavior_state(new_state: int) -> void:
 		return
 
 	behavior_state = safe_state
+	tactical_commit_timer = 0.0
 	if behavior_state == NpcBehaviorState.CALM:
 		alert_timer = 0.0
 		conflict_lost_timer = 0.0
-		conflict_attack_timer = 0.0
 		conflict_no_los_timer = 0.0
 		_reset_covered_fire_state()
 		hostile_target = null
+		visible_hostile_target = null
+		threat_is_visible = false
+		threat_confidence = 0.0
+		target_memory_timer = 0.0
+		pressure_timer = 0.0
 		cover_state = NpcCoverState.NONE
 		_clear_cover_target()
 	elif behavior_state == NpcBehaviorState.ALERT:
 		alert_timer = maxf(alert_duration_seconds, 0.5)
 		conflict_lost_timer = 0.0
-		conflict_attack_timer = 0.0
 		conflict_no_los_timer = 0.0
 		_reset_covered_fire_state()
 		cover_state = NpcCoverState.NONE
 		_clear_cover_target()
 	elif behavior_state == NpcBehaviorState.CONFLICT:
 		conflict_lost_timer = maxf(conflict_lost_target_seconds, 0.2)
-		conflict_attack_timer = 0.0
 		conflict_no_los_timer = 0.0
 		_reset_covered_fire_state()
 		cover_state = NpcCoverState.NONE
 		_clear_cover_target()
 		cover_retry_timer = 0.0
+		conflict_attack_timer = maxf(conflict_attack_timer, _roll_attack_start_delay_seconds())
 
 func _reset_covered_fire_state() -> void:
 	covered_fire_active = false
@@ -679,40 +742,467 @@ func _update_covered_fire_state(delta: float, has_line_of_sight: bool, hostile_d
 
 	_reset_covered_fire_state()
 
-func _update_behavior_state(delta: float) -> void:
+func _update_timers_and_status(delta: float) -> void:
+	_update_cover_blacklist(delta)
+	conflict_attack_timer = maxf(conflict_attack_timer - delta, 0.0)
+	if tactical_commit_timer > 0.0:
+		tactical_commit_timer = maxf(tactical_commit_timer - delta, 0.0)
+	target_memory_timer = maxf(target_memory_timer - delta, 0.0)
+	pressure_timer = maxf(pressure_timer - delta, 0.0)
+	conflict_lost_timer = maxf(conflict_lost_timer - delta, 0.0)
+	alert_timer = maxf(alert_timer - delta, 0.0)
+
+	condition_speed_multiplier = 1.0
+	condition_turn_multiplier = 1.0
+	if condition == NpcCondition.WOUNDED:
+		condition_speed_multiplier = maxf(wounded_move_speed_multiplier, 0.1)
+		condition_turn_multiplier = maxf(wounded_turn_penalty_multiplier, 1.0)
+	elif condition == NpcCondition.CRITICAL:
+		condition_speed_multiplier = maxf(critical_move_speed_multiplier, 0.05) if critical_can_crawl else 0.0
+		condition_turn_multiplier = maxf(critical_turn_penalty_multiplier, 1.0)
+
+func _update_perception_memory(delta: float) -> void:
+	if is_dead:
+		visible_hostile_target = null
+		threat_is_visible = false
+		threat_confidence = 0.0
+		target_memory_timer = 0.0
+		hostile_target = null
+		conflict_no_los_timer = 0.0
+		return
+
+	if not _has_valid_hostile_target():
+		hostile_target = null
+
+	visible_hostile_target = _find_nearest_hostile_npc(conflict_detection_radius_px, true)
+	threat_is_visible = visible_hostile_target != null
+	if threat_is_visible:
+		hostile_target = visible_hostile_target
+		last_known_threat_position = visible_hostile_target.global_position
+		target_memory_timer = TARGET_MEMORY_SECONDS
+		threat_confidence = 1.0
+		conflict_no_los_timer = 0.0
+		conflict_lost_timer = maxf(conflict_lost_target_seconds, 0.2)
+		return
+
+	if _has_valid_hostile_target() and target_memory_timer > 0.0:
+		threat_confidence = clampf(target_memory_timer / TARGET_MEMORY_SECONDS, 0.0, 1.0)
+		if behavior_state == NpcBehaviorState.CONFLICT:
+			conflict_no_los_timer += delta
+		return
+
+	visible_hostile_target = null
+	threat_is_visible = false
+	threat_confidence = 0.0
+	hostile_target = null
+	conflict_no_los_timer = 0.0
+
+func _set_tactical_state(
+	new_state: int,
+	commit_min_seconds: float = 0.0,
+	commit_max_seconds: float = 0.0,
+	force: bool = false
+) -> void:
+	var safe_state: int = clampi(new_state, NpcTacticalState.PATROL, NpcTacticalState.RETREAT_SHORT)
+	if tactical_state != safe_state or force:
+		tactical_state = safe_state
+
+	if commit_min_seconds < 0.0 or commit_max_seconds < 0.0:
+		tactical_commit_timer = OPEN_TACTICAL_COMMIT
+	elif force or tactical_state == safe_state:
+		tactical_commit_timer = _roll_tactical_commit(commit_min_seconds, commit_max_seconds)
+
+	covered_fire_active = tactical_state == NpcTacticalState.HOLD_AND_FIRE and cover_state != NpcCoverState.NONE
+
+func _roll_tactical_commit(commit_min_seconds: float, commit_max_seconds: float) -> float:
+	var safe_min: float = minf(commit_min_seconds, commit_max_seconds)
+	var safe_max: float = maxf(commit_min_seconds, commit_max_seconds)
+	if safe_max <= 0.0:
+		return 0.0
+	return rng.randf_range(maxf(safe_min, 0.0), safe_max)
+
+func _has_reliable_threat() -> bool:
+	return threat_is_visible or (_has_valid_hostile_target() and target_memory_timer > 0.0)
+
+func _get_current_threat_position() -> Vector2:
+	if threat_is_visible and visible_hostile_target != null and is_instance_valid(visible_hostile_target):
+		return visible_hostile_target.global_position
+	if _has_valid_hostile_target():
+		return hostile_target.global_position
+	return last_known_threat_position
+
+func _get_safe_attack_range() -> float:
+	return maxf(conflict_attack_range_px, 24.0)
+
+func _get_stable_engagement_distance() -> float:
+	return _get_safe_attack_range() * STABLE_ENGAGEMENT_MAX_RATIO
+
+func _get_retreat_distance() -> float:
+	return _get_safe_attack_range() * RETREAT_DISTANCE_RATIO
+
+func _try_prepare_cover_target(enemy_position: Vector2) -> bool:
+	if has_cover_target:
+		return true
+	if cover_retry_timer > 0.0:
+		return false
+	if _acquire_cover_target(enemy_position):
+		return true
+	cover_retry_timer = maxf(cover_retry_seconds, 0.1)
+	return false
+
+func _update_behavior_state() -> void:
 	if is_dead:
 		return
 
-	cover_retry_timer = maxf(cover_retry_timer - delta, 0.0)
-	var nearby_hostile: FriendlyNpc = _find_nearest_hostile_npc(conflict_detection_radius_px)
-
-	if nearby_hostile != null:
-		hostile_target = nearby_hostile
-		last_known_threat_position = nearby_hostile.global_position
+	if threat_is_visible and visible_hostile_target != null:
+		hostile_target = visible_hostile_target
+		last_known_threat_position = visible_hostile_target.global_position
 		conflict_lost_timer = maxf(conflict_lost_target_seconds, 0.2)
+		_set_behavior_state(NpcBehaviorState.CONFLICT)
+		return
 
-		var attack_radius: float = maxf(conflict_attack_range_px, 24.0)
-		var hostile_distance: float = global_position.distance_to(nearby_hostile.global_position)
-		if hostile_distance <= attack_radius:
-			_set_behavior_state(NpcBehaviorState.CONFLICT)
-		elif behavior_state == NpcBehaviorState.CALM:
-			_set_behavior_state(NpcBehaviorState.ALERT)
-		elif behavior_state == NpcBehaviorState.ALERT:
-			alert_timer = maxf(alert_timer, alert_duration_seconds * 0.7)
+	if _has_valid_hostile_target() and target_memory_timer > 0.0:
+		_set_behavior_state(NpcBehaviorState.ALERT)
+		alert_timer = maxf(alert_timer, alert_duration_seconds * 0.5)
 		return
 
 	if behavior_state == NpcBehaviorState.CONFLICT:
-		conflict_lost_timer = maxf(conflict_lost_timer - delta, 0.0)
 		if conflict_lost_timer <= 0.0:
 			_set_behavior_state(NpcBehaviorState.ALERT)
 			alert_timer = maxf(alert_duration_seconds * 0.5, 1.0)
 		return
 
 	if behavior_state == NpcBehaviorState.ALERT:
-		alert_timer = maxf(alert_timer - delta, 0.0)
 		var arrived: bool = global_position.distance_to(last_known_threat_position) <= maxf(alert_arrival_distance_px, 8.0)
 		if alert_timer <= 0.0 and arrived:
 			_set_behavior_state(NpcBehaviorState.CALM)
+
+func _update_tactical_state_if_needed() -> void:
+	if is_dead:
+		return
+
+	if behavior_state == NpcBehaviorState.CALM:
+		if patrol_idle_timer > 0.0:
+			_set_tactical_state(NpcTacticalState.IDLE, 0.0, 0.0, true)
+		else:
+			_set_tactical_state(NpcTacticalState.PATROL, 0.0, 0.0, true)
+		return
+
+	if tactical_commit_timer > 0.0 or tactical_commit_timer < 0.0:
+		return
+
+	if behavior_state == NpcBehaviorState.ALERT:
+		_decide_alert_tactic()
+	elif behavior_state == NpcBehaviorState.CONFLICT:
+		_decide_conflict_tactic()
+
+func _decide_alert_tactic() -> void:
+	var arrival_radius: float = maxf(alert_arrival_distance_px, 8.0)
+	if global_position.distance_to(last_known_threat_position) > arrival_radius:
+		_set_tactical_state(NpcTacticalState.INVESTIGATE, 0.8, 1.2, true)
+		return
+	_set_tactical_state(NpcTacticalState.HOLD_ALERT, 0.8, 1.4, true)
+
+func _decide_conflict_tactic() -> void:
+	if not _has_valid_hostile_target():
+		_set_tactical_state(NpcTacticalState.HOLD_ALERT, 0.8, 1.4, true)
+		return
+
+	var enemy_position: Vector2 = hostile_target.global_position
+	last_known_threat_position = enemy_position
+	cover_state = _evaluate_cover_state_against(hostile_target)
+	var hostile_distance: float = global_position.distance_to(enemy_position)
+	var has_line_of_sight: bool = _has_line_of_sight_to_target(hostile_target)
+	var has_cover_here: bool = cover_state != NpcCoverState.NONE
+	var seek_cover_due_to_pressure: bool = pressure_timer > 0.0 and not has_cover_here and _should_seek_cover(enemy_position)
+	var seek_cover_due_to_los: bool = conflict_no_los_timer >= maxf(force_los_reposition_seconds * 0.5, 0.25)
+
+	if hostile_distance <= _get_retreat_distance():
+		_set_tactical_state(NpcTacticalState.RETREAT_SHORT, 0.5, 0.9, true)
+		return
+
+	if seek_cover_due_to_pressure and _try_prepare_cover_target(enemy_position):
+		_set_tactical_state(NpcTacticalState.SEEK_COVER, OPEN_TACTICAL_COMMIT, OPEN_TACTICAL_COMMIT, true)
+		return
+
+	if hostile_distance > _get_stable_engagement_distance():
+		if has_cover_target:
+			_clear_cover_target()
+		_set_tactical_state(NpcTacticalState.ADVANCE, 0.6, 1.0, true)
+		return
+
+	if has_line_of_sight:
+		_set_tactical_state(
+			NpcTacticalState.HOLD_AND_FIRE,
+			1.0 if has_cover_here else 0.7,
+			1.8 if has_cover_here else 1.3,
+			true
+		)
+		return
+
+	if (seek_cover_due_to_los or pressure_timer > 0.0) and _should_seek_cover(enemy_position) and _try_prepare_cover_target(enemy_position):
+		_set_tactical_state(NpcTacticalState.SEEK_COVER, OPEN_TACTICAL_COMMIT, OPEN_TACTICAL_COMMIT, true)
+		return
+
+	if seek_cover_due_to_los:
+		_set_tactical_state(NpcTacticalState.REPOSITION_FOR_LOS, 0.4, 0.8, true)
+		return
+
+	_set_tactical_state(NpcTacticalState.HOLD_AND_FIRE, 0.8, 1.4, true)
+
+func _execute_tactical_state(delta: float) -> void:
+	if is_dead:
+		velocity = Vector2.ZERO
+		return
+
+	if condition == NpcCondition.CRITICAL and not critical_can_crawl:
+		var deceleration: float = deceleration_mps2 * pixels_per_meter
+		velocity = velocity.move_toward(Vector2.ZERO, deceleration * delta)
+		move_and_slide()
+		return
+
+	if behavior_state == NpcBehaviorState.CALM and _has_valid_assist_target():
+		_execute_assist_state(delta)
+		return
+
+	match tactical_state:
+		NpcTacticalState.PATROL:
+			_execute_patrol_state(delta)
+		NpcTacticalState.IDLE:
+			_execute_idle_state(delta)
+		NpcTacticalState.INVESTIGATE:
+			_execute_investigate_state(delta)
+		NpcTacticalState.HOLD_ALERT:
+			_execute_hold_alert_state(delta)
+		NpcTacticalState.ADVANCE:
+			_execute_advance_state(delta)
+		NpcTacticalState.SEEK_COVER:
+			_execute_seek_cover_state(delta)
+		NpcTacticalState.REPOSITION_FOR_LOS:
+			_execute_reposition_for_los_state(delta)
+		NpcTacticalState.HOLD_AND_FIRE:
+			_execute_hold_and_fire_state(delta)
+		NpcTacticalState.RETREAT_SHORT:
+			_execute_retreat_short_state(delta)
+
+func _execute_patrol_state(delta: float) -> void:
+	var to_target: Vector2 = patrol_target - global_position
+	if to_target.length() <= patrol_stop_distance_px:
+		patrol_idle_timer = rng.randf_range(
+			minf(idle_time_min_seconds, idle_time_max_seconds),
+			maxf(idle_time_min_seconds, idle_time_max_seconds)
+		)
+		_set_tactical_state(NpcTacticalState.IDLE, 0.0, 0.0, true)
+		return
+
+	var desired_velocity: Vector2 = to_target.normalized() * move_speed_mps * maxf(condition_speed_multiplier, 0.05) * pixels_per_meter
+	var acceleration: float = acceleration_mps2 * pixels_per_meter
+	velocity = velocity.move_toward(desired_velocity, acceleration * delta)
+	move_and_slide()
+
+	if velocity.length_squared() > 6.0:
+		var target_rotation: float = velocity.angle() + PI * 0.5
+		var safe_reaction_time: float = maxf(turn_reaction_time * maxf(condition_turn_multiplier, 0.2), 0.001)
+		var blend: float = 1.0 - exp(-delta / safe_reaction_time)
+		body_sprite.rotation = lerp_angle(body_sprite.rotation, target_rotation, blend)
+
+func _execute_idle_state(delta: float) -> void:
+	patrol_idle_timer = maxf(patrol_idle_timer - delta, 0.0)
+	var deceleration: float = deceleration_mps2 * pixels_per_meter
+	velocity = velocity.move_toward(Vector2.ZERO, deceleration * delta)
+	move_and_slide()
+	if patrol_idle_timer <= 0.0:
+		_pick_new_patrol_target()
+		_set_tactical_state(NpcTacticalState.PATROL, 0.0, 0.0, true)
+
+func _execute_investigate_state(delta: float) -> void:
+	var arrival_radius: float = maxf(alert_arrival_distance_px, 8.0)
+	if global_position.distance_to(last_known_threat_position) <= arrival_radius:
+		_set_tactical_state(NpcTacticalState.HOLD_ALERT, 0.8, 1.4, true)
+		return
+
+	_move_toward_position(
+		last_known_threat_position,
+		delta,
+		maxf(condition_speed_multiplier, 0.05) * maxf(alert_move_speed_multiplier, 0.2),
+		maxf(condition_turn_multiplier, 0.2) * 1.08
+	)
+
+func _execute_hold_alert_state(delta: float) -> void:
+	var deceleration: float = deceleration_mps2 * pixels_per_meter
+	velocity = velocity.move_toward(Vector2.ZERO, deceleration * delta)
+	move_and_slide()
+	if global_position.distance_squared_to(last_known_threat_position) > 1.0:
+		_rotate_toward_point(last_known_threat_position, delta, maxf(condition_turn_multiplier, 0.2) * 1.02)
+
+func _execute_advance_state(delta: float) -> void:
+	var threat_position: Vector2 = _get_current_threat_position()
+	if _has_valid_hostile_target():
+		var hostile_distance: float = global_position.distance_to(hostile_target.global_position)
+		if threat_is_visible and hostile_distance <= _get_stable_engagement_distance() and _has_line_of_sight_to_target(hostile_target):
+			cover_state = _evaluate_cover_state_against(hostile_target)
+			_set_tactical_state(
+				NpcTacticalState.HOLD_AND_FIRE,
+				1.0 if cover_state != NpcCoverState.NONE else 0.7,
+				1.8 if cover_state != NpcCoverState.NONE else 1.3,
+				true
+			)
+			return
+
+	_advance_toward_threat(
+		threat_position,
+		delta,
+		maxf(condition_speed_multiplier, 0.05) * maxf(conflict_move_speed_multiplier, 0.2) * maxf(cautious_advance_speed_multiplier, 0.2),
+		maxf(condition_turn_multiplier, 0.2) * 1.04
+	)
+
+func _execute_seek_cover_state(delta: float) -> void:
+	if not _has_valid_hostile_target():
+		_clear_cover_target()
+		tactical_commit_timer = 0.0
+		return
+
+	var enemy_position: Vector2 = hostile_target.global_position
+	if not has_cover_target and not _try_prepare_cover_target(enemy_position):
+		_set_tactical_state(
+			NpcTacticalState.REPOSITION_FOR_LOS if conflict_no_los_timer > 0.0 else NpcTacticalState.ADVANCE,
+			0.4 if conflict_no_los_timer > 0.0 else 0.6,
+			0.8 if conflict_no_los_timer > 0.0 else 1.0,
+			true
+		)
+		return
+
+	var arrival_radius: float = maxf(cover_arrival_distance_px, 8.0)
+	var distance_before_move: float = global_position.distance_to(cover_target_position)
+	if distance_before_move <= arrival_radius:
+		_clear_cover_target()
+		cover_state = _evaluate_cover_state_against(hostile_target)
+		_set_tactical_state(
+			NpcTacticalState.HOLD_AND_FIRE,
+			1.0 if cover_state != NpcCoverState.NONE else 0.7,
+			1.8 if cover_state != NpcCoverState.NONE else 1.3,
+			true
+		)
+		return
+
+	_move_toward_position(
+		cover_target_position,
+		delta,
+		maxf(condition_speed_multiplier, 0.05) * maxf(conflict_move_speed_multiplier, 0.2),
+		maxf(condition_turn_multiplier, 0.2) * 1.2
+	)
+
+	var distance_after_move: float = global_position.distance_to(cover_target_position)
+	if _update_cover_stuck_status(delta, distance_before_move, distance_after_move):
+		_abandon_current_cover(true)
+		tactical_commit_timer = 0.0
+		return
+
+	if _has_line_of_sight_to_target(hostile_target) and global_position.distance_to(enemy_position) <= _get_stable_engagement_distance():
+		_clear_cover_target()
+		cover_state = _evaluate_cover_state_against(hostile_target)
+		_set_tactical_state(
+			NpcTacticalState.HOLD_AND_FIRE,
+			1.0 if cover_state != NpcCoverState.NONE else 0.7,
+			1.8 if cover_state != NpcCoverState.NONE else 1.3,
+			true
+		)
+
+func _execute_reposition_for_los_state(delta: float) -> void:
+	var threat_position: Vector2 = _get_current_threat_position()
+	if _has_valid_hostile_target() and _has_line_of_sight_to_target(hostile_target):
+		cover_state = _evaluate_cover_state_against(hostile_target)
+		_set_tactical_state(
+			NpcTacticalState.HOLD_AND_FIRE,
+			1.0 if cover_state != NpcCoverState.NONE else 0.7,
+			1.8 if cover_state != NpcCoverState.NONE else 1.3,
+			true
+		)
+		return
+
+	if not _reposition_for_line_of_sight(
+		threat_position,
+		delta,
+		maxf(condition_speed_multiplier, 0.05) * maxf(conflict_move_speed_multiplier, 0.2),
+		maxf(condition_turn_multiplier, 0.2) * 1.08
+	):
+		_advance_toward_threat(
+			threat_position,
+			delta,
+			maxf(condition_speed_multiplier, 0.05) * maxf(conflict_move_speed_multiplier, 0.2) * 0.9,
+			maxf(condition_turn_multiplier, 0.2)
+		)
+
+	if _has_valid_hostile_target() and _has_line_of_sight_to_target(hostile_target):
+		cover_state = _evaluate_cover_state_against(hostile_target)
+		_set_tactical_state(
+			NpcTacticalState.HOLD_AND_FIRE,
+			1.0 if cover_state != NpcCoverState.NONE else 0.7,
+			1.8 if cover_state != NpcCoverState.NONE else 1.3,
+			true
+		)
+
+func _execute_hold_and_fire_state(delta: float) -> void:
+	var deceleration: float = deceleration_mps2 * pixels_per_meter
+	velocity = velocity.move_toward(Vector2.ZERO, deceleration * delta)
+	move_and_slide()
+
+	if not _has_valid_hostile_target():
+		if global_position.distance_squared_to(last_known_threat_position) > 1.0:
+			_rotate_toward_point(last_known_threat_position, delta, maxf(condition_turn_multiplier, 0.2))
+		tactical_commit_timer = 0.0
+		covered_fire_active = false
+		return
+
+	var enemy_position: Vector2 = hostile_target.global_position
+	cover_state = _evaluate_cover_state_against(hostile_target)
+	covered_fire_active = cover_state != NpcCoverState.NONE
+	_rotate_toward_point(enemy_position, delta, maxf(condition_turn_multiplier, 0.2) * 0.9)
+
+	if not _has_line_of_sight_to_target(hostile_target):
+		return
+
+	_try_conflict_attack(
+		delta,
+		hostile_target,
+		cover_state,
+		HOLD_AND_FIRE_AIM_RELAX_MULTIPLIER,
+		HOLD_AND_FIRE_ATTACK_INTERVAL_MULTIPLIER
+	)
+
+func _execute_retreat_short_state(delta: float) -> void:
+	if not _has_valid_hostile_target():
+		tactical_commit_timer = 0.0
+		return
+
+	var enemy_position: Vector2 = hostile_target.global_position
+	_retreat_from_threat(
+		enemy_position,
+		delta,
+		maxf(condition_speed_multiplier, 0.05) * maxf(conflict_move_speed_multiplier, 0.2),
+		maxf(condition_turn_multiplier, 0.2) * 1.05
+	)
+	_rotate_toward_point(enemy_position, delta, maxf(condition_turn_multiplier, 0.2) * 0.9)
+
+	if global_position.distance_to(enemy_position) < _get_retreat_distance() + 42.0:
+		return
+
+	cover_state = _evaluate_cover_state_against(hostile_target)
+	if pressure_timer > 0.0 and cover_state == NpcCoverState.NONE and _should_seek_cover(enemy_position) and _try_prepare_cover_target(enemy_position):
+		_set_tactical_state(NpcTacticalState.SEEK_COVER, OPEN_TACTICAL_COMMIT, OPEN_TACTICAL_COMMIT, true)
+		return
+	if _has_line_of_sight_to_target(hostile_target):
+		_set_tactical_state(
+			NpcTacticalState.HOLD_AND_FIRE,
+			1.0 if cover_state != NpcCoverState.NONE else 0.7,
+			1.8 if cover_state != NpcCoverState.NONE else 1.3,
+			true
+		)
+		return
+	tactical_commit_timer = 0.0
+
+func _execute_assist_state(delta: float) -> void:
+	_update_assist_movement(delta, condition_speed_multiplier, condition_turn_multiplier)
 
 func _has_valid_hostile_target() -> bool:
 	if hostile_target == null:
@@ -904,7 +1394,13 @@ func _advance_toward_threat(threat_position: Vector2, delta: float, speed_multip
 	var advance_target: Vector2 = global_position + forward * approach_distance + side * lateral_offset * side_sign
 	_move_toward_position(advance_target, delta, speed_multiplier, turn_multiplier)
 
-func _try_conflict_attack(delta: float, target: FriendlyNpc, active_cover_state: int) -> void:
+func _try_conflict_attack(
+	delta: float,
+	target: FriendlyNpc,
+	active_cover_state: int,
+	aim_tolerance_multiplier: float = 1.0,
+	attack_interval_multiplier: float = 1.0
+) -> void:
 	if not conflict_can_attack:
 		return
 	if target == null:
@@ -920,14 +1416,14 @@ func _try_conflict_attack(delta: float, target: FriendlyNpc, active_cover_state:
 		return
 	if require_line_of_sight_to_attack and not _has_line_of_sight_to_target(target):
 		return
-	if not _is_target_within_aim(target):
+	if not _is_target_within_aim(target, aim_tolerance_multiplier):
 		return
 
-	conflict_attack_timer = maxf(conflict_attack_timer - delta, 0.0)
 	if conflict_attack_timer > 0.0:
 		return
 
-	conflict_attack_timer = maxf(_get_attack_interval_for_cover(active_cover_state), 0.2)
+	var safe_interval_multiplier: float = maxf(attack_interval_multiplier, 0.05)
+	conflict_attack_timer = maxf(_roll_attack_interval_for_cover(active_cover_state) * safe_interval_multiplier, 0.08)
 	_fire_conflict_shot(target)
 
 func _get_attack_interval_for_cover(active_cover_state: int) -> float:
@@ -937,6 +1433,22 @@ func _get_attack_interval_for_cover(active_cover_state: int) -> float:
 	if active_cover_state == NpcCoverState.MEDIUM:
 		return base_interval * maxf(cover_medium_attack_interval_multiplier, 0.1)
 	return base_interval * 1.5
+
+func _roll_attack_interval_for_cover(active_cover_state: int) -> float:
+	var base_interval: float = _get_attack_interval_for_cover(active_cover_state)
+	var jitter_ratio: float = clampf(conflict_attack_interval_jitter_ratio, 0.0, 0.95)
+	if jitter_ratio <= 0.0:
+		return base_interval
+
+	var interval_multiplier: float = rng.randf_range(1.0 - jitter_ratio, 1.0 + jitter_ratio)
+	return maxf(base_interval * interval_multiplier, 0.08)
+
+func _roll_attack_start_delay_seconds() -> float:
+	var safe_min: float = maxf(minf(conflict_attack_start_delay_min_seconds, conflict_attack_start_delay_max_seconds), 0.0)
+	var safe_max: float = maxf(conflict_attack_start_delay_min_seconds, conflict_attack_start_delay_max_seconds)
+	if safe_max <= 0.0:
+		return 0.0
+	return rng.randf_range(safe_min, safe_max)
 
 func _get_spread_radians_by_skill() -> float:
 	var clamped_skill: float = clampf(aim_skill, 0.0, 1.0)
@@ -980,7 +1492,7 @@ func _fire_conflict_shot(target: FriendlyNpc) -> void:
 			rng.randf_range(-8.0, 8.0),
 			rng.randf_range(-8.0, 8.0)
 		)
-		target.apply_bullet_impact(fallback_hit_position, shot_direction)
+		target.apply_bullet_impact(fallback_hit_position, shot_direction, self)
 
 	_trigger_muzzle_flash(shot_direction)
 	_play_gunshot_sound()
@@ -1046,7 +1558,7 @@ func _has_line_of_sight_to_target(target: FriendlyNpc) -> bool:
 	var collider: Object = result.get("collider")
 	return collider == target
 
-func _is_target_within_aim(target: FriendlyNpc) -> bool:
+func _is_target_within_aim(target: FriendlyNpc, tolerance_multiplier: float = 1.0) -> bool:
 	if target == null or not is_instance_valid(target):
 		return false
 
@@ -1059,7 +1571,12 @@ func _is_target_within_aim(target: FriendlyNpc) -> bool:
 	if forward.length_squared() <= 0.0001:
 		forward = target_dir
 
-	var aim_cos: float = cos(deg_to_rad(clampf(attack_aim_tolerance_degrees, 1.0, 179.0)))
+	var safe_tolerance_degrees: float = clampf(
+		attack_aim_tolerance_degrees * maxf(tolerance_multiplier, 0.1),
+		1.0,
+		179.0
+	)
+	var aim_cos: float = cos(deg_to_rad(safe_tolerance_degrees))
 	return forward.dot(target_dir) >= aim_cos
 
 func _move_toward_position(target_position: Vector2, delta: float, speed_multiplier: float, turn_multiplier: float) -> void:
@@ -1418,6 +1935,8 @@ func _can_assist_allies() -> bool:
 		return false
 	if behavior_state != NpcBehaviorState.CALM:
 		return false
+	if tactical_state != NpcTacticalState.PATROL and tactical_state != NpcTacticalState.IDLE:
+		return false
 	return condition != NpcCondition.CRITICAL and condition != NpcCondition.DEAD
 
 func _can_receive_help_from_faction(helper_faction: StringName) -> bool:
@@ -1484,16 +2003,17 @@ func _update_hostile_awareness(delta: float) -> void:
 	if hostile_notice_timer > 0.0:
 		return
 
-	var hostile: FriendlyNpc = _find_nearest_hostile_npc(hostile_detection_radius_px)
-	if hostile == null:
+	if visible_hostile_target == null:
 		return
 
 	hostile_notice_timer = maxf(hostile_notice_interval_seconds, 0.8)
 	_say_line(_pick_random_line(hostile_notice_lines, "Enemigo a la vista."), minf(dialogue_display_seconds, 2.2))
 
-func _find_nearest_hostile_npc(detection_radius_px: float = -1.0) -> FriendlyNpc:
-	var nearest: FriendlyNpc
-	var best_distance_sq: float = INF
+func _find_nearest_hostile_npc(detection_radius_px: float = -1.0, require_line_of_sight: bool = false) -> FriendlyNpc:
+	var nearest_visible: FriendlyNpc
+	var best_visible_score: float = INF
+	var nearest_hidden: FriendlyNpc
+	var best_hidden_score: float = INF
 	var safe_radius: float = hostile_detection_radius_px
 	if detection_radius_px > 0.0:
 		safe_radius = detection_radius_px
@@ -1511,11 +2031,26 @@ func _find_nearest_hostile_npc(detection_radius_px: float = -1.0) -> FriendlyNpc
 		var distance_sq: float = global_position.distance_squared_to(npc.global_position)
 		if distance_sq > detection_radius_sq:
 			continue
-		if distance_sq < best_distance_sq:
-			best_distance_sq = distance_sq
-			nearest = npc
+		var has_line_of_sight: bool = _has_line_of_sight_to_target(npc)
+		if require_line_of_sight and not has_line_of_sight:
+			continue
 
-	return nearest
+		var score: float = distance_sq
+		if npc == hostile_target:
+			score *= 0.78
+
+		if has_line_of_sight:
+			score *= 0.9
+			if score < best_visible_score:
+				best_visible_score = score
+				nearest_visible = npc
+		elif score < best_hidden_score:
+			best_hidden_score = score
+			nearest_hidden = npc
+
+	if nearest_visible != null:
+		return nearest_visible
+	return nearest_hidden
 
 func _find_nearest_ally_to_help() -> FriendlyNpc:
 	var nearest: FriendlyNpc
@@ -1603,7 +2138,7 @@ func _on_interaction_body_exited(body: Node) -> void:
 		player_in_range = null
 		interaction_prompt.visible = false
 
-func apply_bullet_impact(hit_position: Vector2, shot_direction: Vector2) -> void:
+func apply_bullet_impact(hit_position: Vector2, shot_direction: Vector2, attacker: Node = null) -> void:
 	if is_dead:
 		return
 
@@ -1611,12 +2146,44 @@ func apply_bullet_impact(hit_position: Vector2, shot_direction: Vector2) -> void
 	if safe_direction.length_squared() <= 0.0001:
 		safe_direction = Vector2.RIGHT
 
-	last_known_threat_position = hit_position - safe_direction * 120.0
-	_set_behavior_state(NpcBehaviorState.CONFLICT)
+	_register_incoming_attack(attacker, hit_position - safe_direction * 120.0)
 	_apply_bullet_damage()
 	_spawn_floor_stain(hit_position, safe_direction)
 	_spawn_blood_particles(hit_position, safe_direction)
 	_spray_forward_stain(hit_position, safe_direction)
+
+func _register_incoming_attack(attacker: Node, fallback_threat_position: Vector2) -> void:
+	pressure_timer = INCOMING_FIRE_PRESSURE_SECONDS
+	tactical_commit_timer = 0.0
+
+	var attacker_npc: FriendlyNpc = attacker as FriendlyNpc
+	if attacker_npc != null \
+		and attacker_npc != self \
+		and is_instance_valid(attacker_npc) \
+		and not attacker_npc.is_dead \
+		and _is_hostile_to(attacker_npc):
+		hostile_target = attacker_npc
+		visible_hostile_target = attacker_npc if _has_line_of_sight_to_target(attacker_npc) else null
+		threat_is_visible = visible_hostile_target != null
+		last_known_threat_position = attacker_npc.global_position
+		target_memory_timer = TARGET_MEMORY_SECONDS
+		threat_confidence = 1.0
+		conflict_lost_timer = maxf(conflict_lost_target_seconds, 0.2)
+		_set_behavior_state(NpcBehaviorState.CONFLICT)
+		return
+
+	last_known_threat_position = fallback_threat_position
+	target_memory_timer = TARGET_MEMORY_SECONDS
+	threat_confidence = maxf(threat_confidence, 0.7)
+	visible_hostile_target = null
+	threat_is_visible = false
+	if behavior_state == NpcBehaviorState.CONFLICT:
+		conflict_lost_timer = maxf(conflict_lost_timer, maxf(conflict_lost_target_seconds * 0.5, 0.5))
+		return
+	if behavior_state == NpcBehaviorState.ALERT:
+		alert_timer = maxf(alert_timer, alert_duration_seconds * 0.6)
+		return
+	_set_behavior_state(NpcBehaviorState.ALERT)
 
 func _apply_bullet_damage() -> void:
 	var safe_damage: int = maxi(bullet_damage, 1)
@@ -1724,7 +2291,14 @@ func _die() -> void:
 	critical_bleedout_timer = 0.0
 	velocity = Vector2.ZERO
 	behavior_state = NpcBehaviorState.CALM
+	tactical_state = NpcTacticalState.IDLE
+	tactical_commit_timer = 0.0
 	hostile_target = null
+	visible_hostile_target = null
+	threat_is_visible = false
+	threat_confidence = 0.0
+	target_memory_timer = 0.0
+	pressure_timer = 0.0
 	conflict_attack_timer = 0.0
 	_clear_cover_target()
 	cover_retry_timer = 0.0

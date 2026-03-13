@@ -140,16 +140,22 @@ engine_max_pitch = 1.2
 z_index = 3
 
 [node name="GuideNPC" parent="NPCs" unique_id=2145212902 instance=ExtResource("10")]
-position = Vector2(5262, 3641)
+position = Vector2(5421, 3531)
 aim_skill = 0.8
-debug_mode = true
 
 [node name="AllyNPC_02" parent="NPCs" unique_id=162907143 instance=ExtResource("10")]
-position = Vector2(5368, 3964)
+position = Vector2(5613, 3908)
 aim_skill = 0.58
 
 [node name="RaiderNPC_01" parent="NPCs" unique_id=1904483403 instance=ExtResource("10")]
-position = Vector2(4860, 3888)
+position = Vector2(4808, 3766)
+interaction_prompt_text = "E para interrogar"
+dialogue_lines = PackedStringArray("Este sector es nuestro.", "No confio en tu bando.", "Mantene distancia.")
+faction_id = &"raider"
+aim_skill = 0.34
+
+[node name="RaiderNPC_02" parent="NPCs" unique_id=987718181 instance=ExtResource("10")]
+position = Vector2(4747, 4003)
 interaction_prompt_text = "E para interrogar"
 dialogue_lines = PackedStringArray("Este sector es nuestro.", "No confio en tu bando.", "Mantene distancia.")
 faction_id = &"raider"

@@ -19,7 +19,7 @@ var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 func _ready() -> void:
 	rng.randomize()
 
-func apply_bullet_impact(_hit_position: Vector2, shot_direction: Vector2) -> void:
+func apply_bullet_impact(_hit_position: Vector2, shot_direction: Vector2, _attacker: Node = null) -> void:
 	current_hits += 1
 	if current_hits < hit_points:
 		return
