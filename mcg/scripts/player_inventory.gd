@@ -3,16 +3,28 @@ class_name PlayerInventory
 
 signal item_added(item_id: StringName)
 signal weapon_state_changed
+signal inventory_layout_changed
 
 const PISTOL_MAG_CAPACITY: int = 15
 const PISTOL_INITIAL_RESERVE: int = 45
 const PISTOL_RELOAD_SECONDS: float = 2.0
+const BELT_SLOT_COUNT: int = 3
+const BACKPACK_SLOT_COUNT: int = 8
+const EMPTY_SLOT: StringName = &""
 
 var items: Array[StringName] = []
+var belt_slots: Array[StringName] = []
+var backpack_slots: Array[StringName] = []
 var selected_weapon_id: StringName = &""
 var selected_weapon_ammo_in_mag: int = 0
 var selected_weapon_ammo_reserve: int = 0
 var pistol_reserve_pool: int = 0
+
+func _ready() -> void:
+	for _slot_index in range(BELT_SLOT_COUNT):
+		belt_slots.append(EMPTY_SLOT)
+	for _slot_index in range(BACKPACK_SLOT_COUNT):
+		backpack_slots.append(EMPTY_SLOT)
 
 func add_item(item_id: StringName) -> bool:
 	if has_item(item_id):
@@ -24,8 +36,13 @@ func add_item(item_id: StringName) -> bool:
 			return true
 		return false
 
+	if not _has_free_inventory_slot():
+		return false
+
 	items.append(item_id)
+	_place_item_in_slot(item_id)
 	item_added.emit(item_id)
+	inventory_layout_changed.emit()
 
 	if item_id == &"pistol":
 		selected_weapon_id = &"pistol"
@@ -38,6 +55,12 @@ func add_item(item_id: StringName) -> bool:
 
 func has_item(item_id: StringName) -> bool:
 	return items.has(item_id)
+
+func get_belt_slots() -> Array[StringName]:
+	return belt_slots.duplicate()
+
+func get_backpack_slots() -> Array[StringName]:
+	return backpack_slots.duplicate()
 
 func has_weapon_selected() -> bool:
 	return selected_weapon_id != &""
@@ -61,6 +84,32 @@ func select_slot(slot_index: int) -> bool:
 		return true
 
 	return false
+
+func _has_free_inventory_slot() -> bool:
+	if _find_first_empty_slot(belt_slots) != -1:
+		return true
+	if _find_first_empty_slot(backpack_slots) != -1:
+		return true
+	return false
+
+func _place_item_in_slot(item_id: StringName) -> bool:
+	var belt_slot_index: int = _find_first_empty_slot(belt_slots)
+	if belt_slot_index != -1:
+		belt_slots[belt_slot_index] = item_id
+		return true
+
+	var backpack_slot_index: int = _find_first_empty_slot(backpack_slots)
+	if backpack_slot_index != -1:
+		backpack_slots[backpack_slot_index] = item_id
+		return true
+
+	return false
+
+func _find_first_empty_slot(slot_array: Array[StringName]) -> int:
+	for slot_index in range(slot_array.size()):
+		if slot_array[slot_index] == EMPTY_SLOT:
+			return slot_index
+	return -1
 
 func get_selected_weapon_display_name() -> String:
 	if selected_weapon_id == &"pistol":

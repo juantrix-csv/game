@@ -27,6 +27,7 @@ class_name PlayerController
 @export var player_aim_scale: Vector2 = Vector2(1.4, 1.4)
 
 @onready var inventory: PlayerInventory = $Inventory
+@onready var collision_shape: CollisionShape2D = $CollisionShape2D
 @onready var body_sprite: Sprite2D = $Body
 @onready var muzzle_marker: Marker2D = $Muzzle
 @onready var muzzle_flash: Polygon2D = $MuzzleFlash
@@ -43,6 +44,7 @@ var is_reloading: bool = false
 var reload_timer: float = 0.0
 var footstep_distance_accumulator_px: float = 0.0
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var mounted_vehicle: VehicleBike
 
 func _ready() -> void:
 	add_to_group("player")
@@ -61,7 +63,38 @@ func has_item(item_id: StringName) -> bool:
 func try_add_ammo(weapon_id: StringName, amount: int) -> bool:
 	return inventory.add_ammo(weapon_id, amount)
 
+func is_riding_vehicle() -> bool:
+	return mounted_vehicle != null
+
+func mount_vehicle(vehicle: VehicleBike) -> void:
+	if vehicle == null:
+		return
+
+	mounted_vehicle = vehicle
+	velocity = Vector2.ZERO
+	global_position = vehicle.global_position
+	rotation = vehicle.rotation
+	is_aiming = false
+	fire_requested = false
+	is_reloading = false
+	reload_timer = 0.0
+	muzzle_flash.visible = false
+	muzzle_flash_timer = 0.0
+	collision_shape.disabled = true
+	body_sprite.visible = false
+
+func unmount_vehicle(exit_position: Vector2, exit_rotation: float) -> void:
+	mounted_vehicle = null
+	velocity = Vector2.ZERO
+	global_position = exit_position
+	rotation = exit_rotation
+	collision_shape.disabled = false
+	body_sprite.visible = true
+
 func _unhandled_input(event: InputEvent) -> void:
+	if is_riding_vehicle():
+		return
+
 	var mouse_event: InputEventMouseButton = event as InputEventMouseButton
 	if mouse_event != null and mouse_event.button_index == MOUSE_BUTTON_LEFT and mouse_event.pressed:
 		fire_requested = true
@@ -77,6 +110,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		inventory.select_slot(2)
 
 func _physics_process(delta: float) -> void:
+	if is_riding_vehicle():
+		global_position = mounted_vehicle.global_position
+		rotation = mounted_vehicle.rotation
+		velocity = Vector2.ZERO
+		return
+
 	var input_vector: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var move_direction: Vector2 = input_vector.normalized()
 	var has_pistol_equipped: bool = inventory.selected_weapon_id == &"pistol"

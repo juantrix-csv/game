@@ -1,0 +1,45 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle_bike.gd" id="1"]
+[ext_resource type="Texture2D" path="res://assets/Sprites/character/vehicles/Chopper.png" id="2"]
+[ext_resource type="Texture2D" path="res://assets/Sprites/character/vehicles/chopperPlayer.png" id="3"]
+[ext_resource type="AudioStream" path="res://assets/Sounds effects/idle moto start.mp3" id="4"]
+
+[sub_resource type="CircleShape2D" id="1"]
+radius = 30.0
+
+[sub_resource type="CircleShape2D" id="2"]
+radius = 92.0
+
+[node name="Chopper" type="CharacterBody2D"]
+script = ExtResource("1")
+parked_texture = ExtResource("2")
+mounted_texture = ExtResource("3")
+parked_scale = Vector2(0.14, 0.14)
+mounted_scale = Vector2(0.14, 0.14)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("1")
+
+[node name="Body" type="Sprite2D" parent="."]
+texture = ExtResource("2")
+scale = Vector2(0.14, 0.14)
+
+[node name="InteractionArea" type="Area2D" parent="."]
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="InteractionArea"]
+shape = SubResource("2")
+
+[node name="Prompt" type="Label" parent="InteractionArea"]
+offset_left = -58.0
+offset_top = -80.0
+offset_right = 58.0
+offset_bottom = -57.0
+text = "E para subir/bajar"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="EngineAudioPlayer" type="AudioStreamPlayer2D" parent="."]
+stream = ExtResource("4")
+max_polyphony = 1
+volume_db = -4.0
