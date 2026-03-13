@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/player_hud.tscn" id="7"]
 [ext_resource type="PackedScene" path="res://scenes/vehicles/chopper.tscn" id="8"]
 [ext_resource type="PackedScene" path="res://scenes/ui/inventory_ui.tscn" id="9"]
+[ext_resource type="PackedScene" path="res://scenes/npc.tscn" id="10"]
 
 [sub_resource type="RectangleShape2D" id="1"]
 size = Vector2(10240, 32)
@@ -107,6 +108,15 @@ position = Vector2(9400, 2860)
 
 [node name="Crate_07" parent="Props" unique_id=548986788 instance=ExtResource("4")]
 position = Vector2(4920, 3760)
+rotation = 1.0471976
+
+[node name="Crate_10" parent="Props" unique_id=1557890338 instance=ExtResource("4")]
+position = Vector2(4809, 4002.0005)
+rotation = 1.0471976
+
+[node name="Crate_11" parent="Props" unique_id=900353195 instance=ExtResource("4")]
+position = Vector2(5163, 3907)
+rotation = 1.0471976
 
 [node name="Crate_08" parent="Props" unique_id=1386200110 instance=ExtResource("4")]
 position = Vector2(5330, 3720)
@@ -125,3 +135,22 @@ position = Vector2(5480, 3920)
 position = Vector2(5085, 3648)
 steering_speed_degrees = 130.0
 engine_max_pitch = 1.2
+
+[node name="NPCs" type="Node2D" parent="." unique_id=153632689]
+z_index = 3
+
+[node name="GuideNPC" parent="NPCs" unique_id=2145212902 instance=ExtResource("10")]
+position = Vector2(5262, 3641)
+aim_skill = 0.8
+debug_mode = true
+
+[node name="AllyNPC_02" parent="NPCs" unique_id=162907143 instance=ExtResource("10")]
+position = Vector2(5368, 3964)
+aim_skill = 0.58
+
+[node name="RaiderNPC_01" parent="NPCs" unique_id=1904483403 instance=ExtResource("10")]
+position = Vector2(4860, 3888)
+interaction_prompt_text = "E para interrogar"
+dialogue_lines = PackedStringArray("Este sector es nuestro.", "No confio en tu bando.", "Mantene distancia.")
+faction_id = &"raider"
+aim_skill = 0.34
